@@ -1,0 +1,7 @@
+-r requirements.txt
+# Automated tests (python -m pytest; see README "Running the tests")
+pytest>=8.0
+pytest-qt>=4.4
+pytest-timeout>=2.3
+pyxdf>=1.17  # the reference XDF reader: checks the XDF files the recorder writes
+snirf==0.8.0  # pysnirf2, the SNIRF validator: checks the SNIRF group of the HDF5 output

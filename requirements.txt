@@ -1,0 +1,13 @@
+pylsl>=1.16.0
+requests>=2.28.0
+pandas>=2.0.0
+plotly>=5.18.0
+PyQt6>=6.6.0
+qasync>=0.27.1
+pyqtgraph>=0.13.7
+bleak>=0.22.0
+mne-lsl>=1.8.0
+numpy>=1.26.0
+psutil>=6.0.0  # worker helper processes and the experiment launcher's process tree
+# HDF5 output (recording_<ts>.h5) and reading it
+h5py==3.12.1

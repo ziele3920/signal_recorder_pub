@@ -1,0 +1,248 @@
+@startuml Signal Recorder Architecture
+
+!define LIGHTBLUE #E1F5FE
+!define LIGHTGREEN #E8F5E9
+!define LIGHTYELLOW #FFF9C4
+!define LIGHTPINK #FCE4EC
+
+skinparam component {
+    BackgroundColor LIGHTBLUE
+    BorderColor #01579B
+    ArrowColor #424242
+}
+
+skinparam package {
+    BackgroundColor #FAFAFA
+    BorderColor #757575
+    FontStyle bold
+}
+
+' ===================================
+' GUI Layer
+' ===================================
+package "GUI Layer (PyQt6)" as GUI_LAYER {
+    component [PyQt GUI] as GUI LIGHTPINK
+    note right of GUI
+        • Preset configuration
+        • Calibration workflow
+        • Start/Pause/Resume/Stop
+        • Live signal preview
+        • Error and health feedback
+    end note
+}
+
+' ===================================
+' Orchestration Layer
+' ===================================
+package "Orchestration Layer" as ORCHESTRATION_LAYER {
+    component [RecordingOrchestrator] as ORCHESTRATOR LIGHTYELLOW
+    note right of ORCHESTRATOR
+        **Facade Pattern**
+        • State machine (10 states)
+        • Workflow coordination
+        • Error handling & rollback
+        • Event dispatch via callbacks
+        • Manual or automatic calibration routing
+        • Pause/resume file persistence
+
+        **Key Methods:**
+        • add_device()
+        • connect_all() [async]
+        • calibrate_all() [async]
+        • start_recording() [async]
+        • pause_recording() [async]
+        • resume_recording() [async]
+        • stop_recording() [async]
+        • disconnect_all() [async]
+        • shutdown() [async]
+    end note
+}
+
+' ===================================
+' Controller Layer
+' ===================================
+package "Controller Layer" as CONTROLLER_LAYER {
+    component [DevicesController] as DEVICES_CTRL LIGHTGREEN
+    component [RecordingController] as RECORDING_CTRL LIGHTGREEN
+    component [DeviceHealthMonitor] as HEALTH_MON LIGHTGREEN
+    component [PluginsManager] as PLUGINS_MGR LIGHTGREEN
+
+    note right of DEVICES_CTRL
+        **Device Registry**
+        • Manages device list
+        • Concurrent async operations
+        • asyncio.gather() for parallel
+
+        **Methods:**
+        • add_device()
+        • connect() [async, concurrent]
+        • calibrate() [async, concurrent]
+        • disconnect() [async, concurrent]
+        • start_reading() [async, concurrent]
+        • stop_reading() [async, concurrent]
+        • attempt_device_restore() [async, one attempt]
+        • get_connected_devices()
+        • get_reading_devices()
+    end note
+
+    note right of RECORDING_CTRL
+        **Data Persistence**
+        • Thread per (device, stream)
+        • Writes through a SessionWriter (preset's output format):
+          CSV file per (device, stream), one XDF file, or
+          one HDF5 file (XDF while recording, .h5 built at Stop)
+        • Batch writes (100 samples or 1 s)
+        • Preview batch callback
+        • Pause skips disk writes
+        • Markers CSV: markers, notes, device markers, events
+          (pause, stalled, reconnect, ...)
+        • Session manifest (JSON)
+
+        **File Format:**
+        recording_YYYYMMDD_HHMMSS_<device>_<stream>.csv
+        timestamp, sig1, sig2, ..., sigN
+        recording_YYYYMMDD_HHMMSS_markers.csv
+        recording_YYYYMMDD_HHMMSS_session.json
+        or: recording_YYYYMMDD_HHMMSS.xdf (streams, Events,
+        Session, Files), or .h5 (/streams, /events, /files)
+    end note
+
+    note right of HEALTH_MON
+        **Health Surveillance**
+        • Single daemon thread
+        • Stall: no samples for the device's
+          health check interval (setting, default 3 s;
+          >= 3 sample periods; 10 s startup grace)
+        • Rate below 50 % of nominal: reported only
+
+        **Events:**
+        • on_device_stalled(device, stream)
+        • on_device_recovered(device, stream)
+        • on_rate_low / on_rate_ok
+    end note
+}
+
+' ===================================
+' Device Plugin Layer
+' ===================================
+package "Device Plugin Layer" as DEVICE_LAYER {
+    interface "BaseDevice\n(Abstract)" as BASE_DEVICE LIGHTBLUE
+
+    note right of BASE_DEVICE
+        **Interface Contract:**
+        • connect() [async, abstract]
+        • disconnect() [async, abstract]
+        • calibrate() [async, abstract]
+        • start_data_reading() [async, abstract]
+        • stop_data_reading() [async, abstract]
+        • restore_connection() [async, abstract]
+        • test_connection()
+        • get_calibration_report() [optional per-channel table]
+        • get_device_info() [hardware facts for the session manifest]
+        • AVAILABLE_STREAMS / available_streams()
+        • config_schema() -> ConfigFields [GUI Configure popup]
+        • validate_config(config) -> problems [checked by GUI]
+        • get_streams() -> dict[name, DeviceStream]
+
+        **DeviceStream (per stream):**
+        • kind: signals | markers (events -> markers CSV)
+        • data_queue (Queue)
+        • sample_count + increment_sample_count()
+        • get_signals_info() / get_sampling_rate()
+
+        **Implementations:**
+        • SpectrumC23Lsl (1 stream: DATA)
+        • SpectrumC23Sdk (1 stream: DATA)
+        • SpectrumC23Sim (CSV replay, 1 stream)
+        • MuseSAthena (EEG/ACCGYRO/OPTICS over one BLE link)
+        • DT9800 (USB ADC, 1 stream per configured input)
+        • BerryBM1000C (BLE pulse oximeter: PPG + VITALS)
+        • ... (extensible)
+    end note
+}
+
+' ===================================
+' Configuration and output
+' ===================================
+file "devices.cfg" as CONFIG #FFF9C4
+file "Recordings\n(CSV per stream, markers CSV,\nsession.json — or one .xdf / .h5)" as RECORDINGS #FFF9C4
+
+' ===================================
+' Shared look and the Signal Viewer (a separate app)
+' ===================================
+package "Shared look (src/ui_common)" as SHARED_LAYER {
+    component [Theme, icons, dialogs,\nplot parts, signal tree] as UI_COMMON #EDE7F6
+}
+
+package "Signal Viewer (separate app, src/viewer)" as VIEWER_LAYER {
+    component [Viewer GUI] as VIEWER LIGHTPINK
+    component [Recording readers\n(src/recording_io)] as READERS #EDE7F6
+    note right of READERS
+        **Format-neutral interface**
+        • open_session(any file) -> SessionReader
+        • reader.session: devices, streams,
+          channels, events, spans, clock
+        • reader.read(stream, start, end)
+        • one reader per output format
+          (registry.READERS)
+    end note
+}
+
+' ===================================
+' Relationships - Composition/Ownership
+' ===================================
+GUI --> ORCHESTRATOR : uses\n(async calls)
+ORCHESTRATOR *-- DEVICES_CTRL : owns
+ORCHESTRATOR *-- RECORDING_CTRL : owns
+ORCHESTRATOR *-- HEALTH_MON : owns
+
+DEVICES_CTRL o-- "0..*" BASE_DEVICE : manages
+RECORDING_CTRL ..> DEVICES_CTRL : queries
+HEALTH_MON ..> DEVICES_CTRL : monitors
+
+PLUGINS_MGR .> CONFIG : reads
+PLUGINS_MGR ..> BASE_DEVICE : creates
+
+GUI ..> UI_COMMON : look
+VIEWER ..> UI_COMMON : look
+VIEWER --> READERS : uses
+READERS ..> RECORDINGS : reads
+
+' ===================================
+' Callback Flow (dashed)
+' ===================================
+ORCHESTRATOR -[#FF5722,dashed]-> GUI : **Callbacks**\n• on_state_change\n• on_error\n• on_progress\n• on_device_stalled(device, stream)\n• on_device_recovered(device, stream)\n• on_preview_samples(device, stream, rows)\n• on_device_notice(device, message)\n• on_device_marker(device, stream, t, number, name)
+
+HEALTH_MON -[#FF5722,dashed]-> ORCHESTRATOR : **Health Events**\n• on_device_stalled(device, stream)\n• on_device_recovered(device, stream)
+ORCHESTRATOR -[#FF5722,dashed]-> DEVICES_CTRL : **Auto-Restore Trigger**\n• attempt_device_restore(device_name)\n(retried by orchestrator until\nhealth monitor confirms recovery)
+DEVICES_CTRL -[#FF5722,dashed]-> BASE_DEVICE : **Plugin Restore**\n• restore_connection()
+
+' ===================================
+' Data Flow (thick)
+' ===================================
+BASE_DEVICE -[#4CAF50,thickness=3]-> RECORDING_CTRL : **stream.data_queue**\n(consume samples per stream)
+RECORDING_CTRL -[#4CAF50,thickness=3]-> GUI : **preview batches**\n(device, stream, rows)
+RECORDING_CTRL -[#4CAF50,thickness=3]-> RECORDINGS : **writes**
+
+' ===================================
+' Legend
+' ===================================
+legend right
+    **Relationship Types:**
+    —— Composition/Ownership
+    .... Dependency/Uses
+
+    **Arrow Colors:**
+    <color:#FF5722>Dashed Red:</color> Callbacks/Events
+    <color:#4CAF50>Thick Green:</color> Data Flow
+    <color:#424242>Regular:</color> Component Relations
+
+    **Component Colors:**
+    <color:#FCE4EC>Pink:</color> GUI Layer
+    <color:#FFF9C4>Yellow:</color> Orchestration Layer
+    <color:#E8F5E9>Green:</color> Controller Layer
+    <color:#E1F5FE>Blue:</color> Device Plugin Layer
+    <color:#EDE7F6>Violet:</color> Shared look, recording readers
+endlegend
+
+@enduml

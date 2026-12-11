@@ -1,0 +1,142 @@
+@startuml signal_synchronization
+
+' Visualizes how heterogeneous device clocks are reconciled onto one timeline
+' (the pylsl.local_clock() domain) and then consumed by CSV and the GUI.
+' Companion to docs/signal_synchronization.md.
+
+!define LIGHTBLUE #E1F5FE
+!define LIGHTGREEN #E8F5E9
+!define LIGHTYELLOW #FFF9C4
+!define LIGHTPINK #FCE4EC
+!define LIGHTGREY #ECEFF1
+
+skinparam component {
+    BackgroundColor LIGHTBLUE
+    BorderColor #01579B
+    ArrowColor #424242
+}
+skinparam package {
+    BackgroundColor #FAFAFA
+    BorderColor #757575
+    FontStyle bold
+}
+skinparam note {
+    BackgroundColor #FFFDE7
+    BorderColor #C0A000
+}
+
+left to right direction
+
+' ===================================
+' Device sources (three delivery models)
+' ===================================
+package "Device sources" as SOURCES {
+
+    component [**Muse S Athena**\n(OpenMuse / BLE)] as MUSE LIGHTGREEN
+    note bottom of MUSE
+        Model (a): clean native stamps
+        OpenMuse already emits acquisition
+        time in the local_clock domain.
+        --> pass through unchanged
+    end note
+
+    component [**Spectrum C23**\nLSL / SDK] as SPECTRUM LIGHTPINK
+    note bottom of SPECTRUM
+        Model (b): push-time, bursty
+        raw_ts = acq + delivery delay (>=0)
+        + monotonic frame counter (nirs_frame)
+        inlet flag: proc_clocksync only
+        (never proc_dejitter -> glues gaps)
+    end note
+
+    component [**DT9800**\nUSB ADC (Open Layers)] as DT9800 LIGHTYELLOW
+    note bottom of DT9800
+        Model (c): hardware-clocked polling
+        no per-sample stamp; only the
+        local_clock() time a buffer of N
+        frames was drained (t_done)
+        + monotonic frame counter
+    end note
+}
+
+' ===================================
+' Timebase reconstruction
+' ===================================
+package "Acquisition-time reconstruction" as RECON {
+    component [**TimebaseReconstructor**\nsrc/plugins/devices/timebase.py] as TBR LIGHTBLUE
+    note bottom of TBR
+        t = anchor + frame / fs
+        • anchor = lower envelope of (raw - frame/fs)
+          (delivery delay >= 0 -> min approaches truth)
+        • snap down fast, creep up slow
+        • frame jump -> real gap preserved
+        • counter reset -> clean re-anchor
+        • monotonic clamp on output
+        • estimate_rate: refine fs online
+        ----
+        Spectrum: per-sample timestamp(),  estimate_rate=True
+        DT9800 : batch update()+times(), estimate_rate=False
+    end note
+}
+
+' ===================================
+' Common timeline
+' ===================================
+package "Common timeline" as TIMELINE {
+    component "**stream.data_queue**\n{'timestamp': t, 'data': […]}\nt in pylsl.local_clock() domain" as QUEUE LIGHTGREY
+    note bottom of QUEUE
+        THE CONTRACT
+        every sample's timestamp is its
+        acquisition time on one shared clock
+        -> cross-device alignment = subtraction
+    end note
+}
+
+' ===================================
+' Consumers
+' ===================================
+package "Consumers" as CONSUMERS {
+    component [**RecordingController**\nthread + CSV per (device, stream)] as RECCTRL LIGHTGREEN
+
+    component [**CSV files**\nraw local_clock timestamps] as CSV LIGHTGREY
+    note bottom of CSV
+        timestamp, sig1, ..., sigN
+        no domain conversion on disk;
+        two CSVs aligned by subtraction
+    end note
+
+    component [**SignalPlotPanel**\nlive preview] as GUI LIGHTPINK
+    note bottom of GUI
+        _stream_time_offset / _classify_domain_offset
+        rebase by a PURE clock-domain offset:
+        0.0  or  now - pylsl.local_clock()
+        -> wall clock (never arrival-time derived)
+    end note
+}
+
+' ===================================
+' Flows
+' ===================================
+MUSE     -[#4CAF50,thickness=3]-> QUEUE : acquisition time\n(already local_clock)
+SPECTRUM -[#4CAF50,thickness=3]-> TBR : (frame, raw_ts)\nper sample
+DT9800   -[#4CAF50,thickness=3]-> TBR : (last frame, t_done)\nper buffer
+TBR      -[#4CAF50,thickness=3]-> QUEUE : reconstructed\nlocal_clock time
+
+QUEUE    -[#4CAF50,thickness=3]-> RECCTRL : consume samples
+RECCTRL  -[#4CAF50,thickness=3]-> CSV : write verbatim
+RECCTRL  -[#4CAF50,thickness=3]-> GUI : preview batches\n(device, stream, rows)
+
+' ===================================
+' Legend
+' ===================================
+legend right
+    **Delivery models**
+    (a) clean stamps        -> pass through (Muse)
+    (b) push-time + counter -> reconstruct, rate on (Spectrum)
+    (c) buffered polling     -> reconstruct, rate off (DT9800)
+
+    **Shared reference clock:** pylsl.local_clock()
+    <color:#4CAF50>Thick green:</color> sample/data flow
+endlegend
+
+@enduml

@@ -1,0 +1,261 @@
+{
+  "version": 1,
+  "last_used": "Simulator",
+  "presets": [
+    {
+      "name": "Simulator",
+      "output_dir": "./recordings",
+      "plot_window_s": 20.0,
+      "plot_update_interval_ms": 500,
+      "devices": [
+        {
+          "directory_name": "spectrum_c23",
+          "class_name": "SpectrumC23Sim",
+          "device_name": "SpectrumC23Sim",
+          "init_kwargs": {
+            "sampling_rate": 35.0,
+            "read_raw_signals": true,
+            "read_haemo_signals": true,
+            "health_check_interval_s": 3.0
+          },
+          "enabled": true,
+          "enabled_streams": [
+            "DATA"
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "number": 1,
+          "name": "frytki"
+        },
+        {
+          "number": 2,
+          "name": "2"
+        },
+        {
+          "number": 3,
+          "name": "eee"
+        },
+        {
+          "number": 4,
+          "name": "4"
+        },
+        {
+          "number": 5,
+          "name": "kebap"
+        }
+      ]
+    },
+    {
+      "name": "adc",
+      "output_dir": "./recordings",
+      "plot_window_s": 20.0,
+      "plot_update_interval_ms": 250,
+      "devices": [
+        {
+          "directory_name": "dt9800",
+          "class_name": "DT9800",
+          "device_name": "DT9800",
+          "init_kwargs": {
+            "channels": [
+              {
+                "input": 8,
+                "name": "CO2",
+                "min_v": 0.0,
+                "max_v": 5.0,
+                "min_value": 0.0,
+                "max_value": 500.0,
+                "fs": 30.0
+              },
+              {
+                "input": 9,
+                "name": "EtCO2",
+                "min_v": 0.0,
+                "max_v": 5.0,
+                "min_value": 0.0,
+                "max_value": 500.0,
+                "fs": 1.0
+              }
+            ],
+            "board_name": "",
+            "channel_type": "single_ended",
+            "health_check_interval_s": 3.0
+          },
+          "enabled": true,
+          "enabled_streams": []
+        }
+      ],
+      "markers": [
+        {
+          "number": 1,
+          "name": "1"
+        },
+        {
+          "number": 2,
+          "name": "2"
+        },
+        {
+          "number": 3,
+          "name": "3"
+        },
+        {
+          "number": 4,
+          "name": "4"
+        },
+        {
+          "number": 5,
+          "name": "5"
+        }
+      ]
+    },
+    {
+      "name": "spectrumLSL_athnena",
+      "output_dir": "./recordings",
+      "plot_window_s": 20.0,
+      "plot_update_interval_ms": 250,
+      "devices": [
+        {
+          "directory_name": "spectrum_c23",
+          "class_name": "SpectrumC23Lsl",
+          "device_name": "SpectrumC23Lsl",
+          "init_kwargs": {
+            "read_raw_signals": true,
+            "read_haemo_signals": true,
+            "health_check_interval_s": 3.0
+          },
+          "enabled": true,
+          "enabled_streams": [
+            "DATA"
+          ]
+        },
+        {
+          "directory_name": "muse_s_athena",
+          "class_name": "MuseSAthena",
+          "device_name": "MuseSAthena",
+          "init_kwargs": {
+            "address": "",
+            "preset": "p1041",
+            "health_check_interval_s": 3.0
+          },
+          "enabled": true,
+          "enabled_streams": [
+            "OPTICS"
+          ]
+        }
+      ],
+      "markers": [
+        {
+          "number": 1,
+          "name": "1"
+        },
+        {
+          "number": 2,
+          "name": "2"
+        },
+        {
+          "number": 3,
+          "name": "3"
+        },
+        {
+          "number": 4,
+          "name": "4"
+        },
+        {
+          "number": 5,
+          "name": "5"
+        }
+      ]
+    },
+    {
+      "name": "spectrumSLS_athena_dt",
+      "output_dir": "./recordings",
+      "plot_window_s": 20.0,
+      "plot_update_interval_ms": 250,
+      "devices": [
+        {
+          "directory_name": "spectrum_c23",
+          "class_name": "SpectrumC23Lsl",
+          "device_name": "SpectrumC23Lsl",
+          "init_kwargs": {
+            "read_raw_signals": true,
+            "read_haemo_signals": true,
+            "health_check_interval_s": 3.0
+          },
+          "enabled": true,
+          "enabled_streams": [
+            "DATA"
+          ]
+        },
+        {
+          "directory_name": "muse_s_athena",
+          "class_name": "MuseSAthena",
+          "device_name": "MuseSAthena",
+          "init_kwargs": {
+            "address": "",
+            "preset": "p1041",
+            "health_check_interval_s": 3.0
+          },
+          "enabled": true,
+          "enabled_streams": [
+            "OPTICS"
+          ]
+        },
+        {
+          "directory_name": "dt9800",
+          "class_name": "DT9800",
+          "device_name": "DT9800",
+          "init_kwargs": {
+            "channels": [
+              {
+                "input": 8,
+                "name": "CO2",
+                "min_v": 0.0,
+                "max_v": 5.0,
+                "min_value": 0.0,
+                "max_value": 500.0,
+                "fs": 10.0
+              },
+              {
+                "input": 9,
+                "name": "EtCO2",
+                "min_v": 0.0,
+                "max_v": 5.0,
+                "min_value": 0.0,
+                "max_value": 500.0,
+                "fs": 2.0
+              }
+            ],
+            "board_name": "",
+            "channel_type": "single_ended",
+            "health_check_interval_s": 3.0
+          },
+          "enabled": true,
+          "enabled_streams": []
+        }
+      ],
+      "markers": [
+        {
+          "number": 1,
+          "name": "1"
+        },
+        {
+          "number": 2,
+          "name": "2"
+        },
+        {
+          "number": 3,
+          "name": "3"
+        },
+        {
+          "number": 4,
+          "name": "4"
+        },
+        {
+          "number": 5,
+          "name": "5"
+        }
+      ]
+    }
+  ]
+}

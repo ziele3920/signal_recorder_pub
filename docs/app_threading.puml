@@ -1,0 +1,146 @@
+@startuml Signal Recorder Threading
+title Signal Recorder — Process & Thread Model
+
+!define LIGHTBLUE #E1F5FE
+!define LIGHTGREEN #E8F5E9
+!define LIGHTYELLOW #FFF9C4
+!define LIGHTPINK #FCE4EC
+!define LIGHTPURPLE #EDE7F6
+
+skinparam component {
+    BackgroundColor LIGHTGREEN
+    BorderColor #2E7D32
+    ArrowColor #424242
+}
+skinparam node {
+    BackgroundColor #FAFAFA
+    BorderColor #455A64
+    FontStyle bold
+}
+skinparam queue {
+    BackgroundColor LIGHTYELLOW
+    BorderColor #F9A825
+}
+
+' =====================================================================
+'  MAIN / GUI PROCESS
+' =====================================================================
+node "Main / GUI Process" as MAIN {
+    component "GUI thread (MainThread)\nPyQt6 + qasync event loop" as GUI LIGHTPINK
+    component "RPC executor\n(asyncio to_thread pool)" as RPCEXEC LIGHTBLUE
+    component "Pump-<device>\n(one per device)" as PUMP LIGHTBLUE
+    component "Rec-<device>/<stream>\n(one per stream)" as REC
+    component "HealthMonitor\n(one daemon)" as HEALTH
+    component "QueueListener\n(log fan-in)" as LOGLISTEN LIGHTPURPLE
+
+    note bottom of GUI
+        Orchestrator coroutines run here:
+        connect/start/stop/restore tasks.
+        Backend→GUI only via Qt signals
+        (OrchestratorBridge, LogSignalEmitter).
+    end note
+}
+
+' =====================================================================
+'  DEVICE WORKER PROCESS (xN)
+' =====================================================================
+node "Device Worker Process  (one per device)" as WORKER {
+    component "Host thread (MainThread)\nasyncio serve() / RPC dispatch" as HOST LIGHTPINK
+    component "Driver/RPC executor\n(asyncio to_thread pool)" as WEXEC LIGHTBLUE
+    component "Acquisition thread(s)\n_reader_loop / _playback_loop / BLE" as ACQ LIGHTYELLOW
+    component "HostPump\n(drains stream queues)" as HOSTPUMP LIGHTBLUE
+
+    note bottom of HOST
+        Real plugin (BaseDevice) rebuilt from
+        DeviceSpec via PluginsManager.
+        faulthandler armed -> logs/faulthandler.log.
+        A native crash kills ONLY this process.
+    end note
+}
+
+' =====================================================================
+'  Cross-process channels
+' =====================================================================
+queue "Control Pipe\n(RPC req/reply)" as PIPE
+queue "Data Queue\n(stream, rows)" as DATAQ
+queue "Log Queue\n(LogRecords)" as LOGQ
+
+RPCEXEC <-[#01579B,thickness=2]-> PIPE : RPC verb / reply
+PIPE <-[#01579B,thickness=2]-> HOST
+
+ACQ -[#4CAF50,thickness=2]-> HOSTPUMP : in-worker\nstream.data_queue
+HOSTPUMP -[#4CAF50,thickness=2]-> DATAQ
+DATAQ -[#4CAF50,thickness=2]-> PUMP
+PUMP -[#4CAF50,thickness=2]-> REC : local stream.data_queue\n+ sample_count++
+
+HOST .[#7E57C2,dashed].> LOGQ : worker log records
+LOGQ .[#7E57C2,dashed].> LOGLISTEN
+LOGLISTEN .[#7E57C2,dashed].> GUI : ERROR+ -> popup\n(via GuiLogHandler signal)
+
+REC -[#4CAF50,thickness=2]-> GUI : preview batches\n(Qt signal)
+HEALTH ..> PUMP : reads sample_count
+HEALTH .[#FF5722,dashed].> GUI : stalled/recovered\n(call_soon_threadsafe -> restore task)
+PUMP .[#FF5722,dashed].> HEALTH : worker death =>\nfrozen counter => stall
+
+GUI .[#FF5722,dashed].> RPCEXEC : recycle / restore RPC
+
+legend right
+    **Channels**
+    <color:#01579B>Blue:</color> Control Pipe (RPC, duplex)
+    <color:#4CAF50>Green:</color> Sample data flow
+    <color:#7E57C2>Purple dashed:</color> Logging fan-in
+    <color:#FF5722>Red dashed:</color> Health / auto-restore
+
+    **Color of components**
+    <color:#FCE4EC>Pink:</color> event-loop thread
+    <color:#E1F5FE>Blue:</color> executor / pump thread
+    <color:#FFF9C4>Yellow:</color> acquisition thread
+    <color:#E8F5E9>Green:</color> recording / health thread
+endlegend
+
+@enduml
+
+
+@startuml Signal Recorder Crash Recovery
+title Native crash -> process recycle (auto-restore)
+
+skinparam sequenceMessageAlign center
+skinparam ParticipantBackgroundColor #E8F5E9
+skinparam ParticipantBorderColor #2E7D32
+
+participant "Acquisition\n(worker)" as ACQ
+participant "HostPump\n(worker)" as HP
+participant "Pump-<device>\n(main)" as PUMP
+participant "HealthMonitor\n(main)" as HEALTH
+participant "Orchestrator\n(GUI loop)" as ORCH
+participant "DevicesController\n(GUI loop)" as CTRL
+participant "DeviceProxy\n(GUI loop)" as PROXY
+participant "Worker Process" as WP
+
+== Normal streaming ==
+ACQ -> HP : push samples (in-worker queue)
+HP -> PUMP : Data Queue batch
+PUMP -> PUMP : local queue + sample_count++
+
+== Native driver crash (e.g. DT9800 USB removal) ==
+WP -[#D32F2F]->x WP : access violation\nin driver DLL
+note right of WP : faulthandler dumps\nnative stack to log
+PUMP -> PUMP : Data Queue empty +\nproc.is_alive() == False
+PUMP -> PUMP : stop; counters freeze
+
+HEALTH -> HEALTH : sample_count not rising
+HEALTH -> ORCH : on_device_stalled(device, stream)
+ORCH -> ORCH : _schedule_device_restore\n(dedup per device)
+ORCH ->> CTRL : call_soon_threadsafe\n-> create_task(restore)
+
+== Process recycle ==
+CTRL -> PROXY : worker_alive()?  -> False
+CTRL -> PROXY : recycle()
+PROXY -> WP : terminate + spawn fresh process
+PROXY -> WP : connect -> (calibrate) -> start_reading
+WP --> PROXY : ok + stream metadata
+PROXY -> PUMP : restart pump (counters stay monotonic)
+CTRL -> ORCH : "Restored (process recycle)"
+note over ACQ, WP : GUI process never died;\nstreaming resumes automatically
+
+@enduml
